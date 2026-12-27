@@ -302,10 +302,11 @@ function makeCard(mac) {
     $(".switch", root).onchange = e => send({ state: e.target.checked });
     $(".plan", root).onclick = () => edit(null, [mac]);
     const name = $(".name", root);
-    name.onkeydown = e => e.key === "Enter" && name.blur();
+    name.onkeydown = e => { if (e.key === "Enter") name.blur(); };
     name.onchange = () => attempt(async () => {
       changes++;
       await api("PUT", "/api/names", { mac, name: name.value });
+      say("Name saved.");
       refresh();
     });
     $("#lights").append(root);
