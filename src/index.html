@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lights</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💡</text></svg>">
+<style>
+  :root { color-scheme: light dark; --bg: #f4f3f0; --card: #fff; --field: #edebe6; --line: #dcd9d2; --text: #22211f; --muted: #6a6761; --accent: #a85a00; --on-accent: #fff; --bad: #b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #161513; --card: #211f1c; --field: #302d29; --line: #3b3833; --text: #f1eee8; --muted: #a8a39a; --accent: #ffb454; --on-accent: #2a1a00; --bad: #ff8a80; } }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0 auto; max-width: 34rem; padding: 1.25rem 1rem 4rem; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, sans-serif; }
+  h1 { font-size: 1.6rem; margin: 0 0 1rem; }
+  h2 { font-size: 1.2rem; margin: 0; }
+  .head { display: flex; justify-content: space-between; align-items: center; margin: 2rem 0 .75rem; }
+  .card, dialog { background: var(--card); border: 1px solid var(--line); border-radius: 16px; }
+  .card { padding: 1rem; margin-bottom: .75rem; }
+  .row { display: flex; align-items: center; gap: .75rem; }
+  .grow { flex: 1; min-width: 0; }
+  .muted { color: var(--muted); font-size: .88rem; }
+  button, input, select { font: inherit; color: inherit; }
+  button { min-height: 44px; padding: 0 1rem; border: 0; border-radius: 10px; background: var(--field); cursor: pointer; }
+  button.primary, button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.danger { background: none; color: var(--bad); }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .name { width: 100%; margin-left: -.4rem; padding: .1rem .4rem; border: 1px solid transparent; border-radius: 8px; background: none; font-size: 1.15rem; font-weight: 600; text-overflow: ellipsis; }
+  .name:hover { border-color: var(--line); }
+  .switch { appearance: none; flex: none; width: 56px; height: 32px; margin: 0; border-radius: 16px; background: var(--line); cursor: pointer; position: relative; transition: background .15s; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0005; transition: left .15s; }
+  .switch:checked { background: var(--accent); }
+  .switch:checked::after { left: 27px; }
+  .plan { width: 100%; margin-top: 1rem; }
+  .look { margin-top: 1rem; display: grid; gap: 1rem; }
+  .look label > span, .field > span { display: flex; justify-content: space-between; margin-bottom: .4rem; font-size: .9rem; color: var(--muted); }
+  input[type=range] { appearance: none; display: block; width: 100%; height: 28px; margin: 0; border-radius: 14px; background: linear-gradient(90deg, var(--field), var(--accent)); cursor: pointer; }
+  input[type=range]::-webkit-slider-thumb { appearance: none; width: 28px; height: 28px; border-radius: 50%; background: #fff; border: 1px solid #0003; box-shadow: 0 1px 4px #0006; }
+  input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 50%; background: #fff; border: 1px solid #0003; box-shadow: 0 1px 4px #0006; }
+  input[name=temp] { background: linear-gradient(90deg, #ffb35c, #ffe9cf, #cfe2ff); }
+  .tabs { display: flex; gap: .25rem; padding: .25rem; border-radius: 12px; background: var(--field); }
+  .tabs button { flex: 1; min-height: 40px; background: none; }
+  .tabs button[aria-pressed=true] { background: var(--card); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px #0003; }
+  .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: .6rem; }
+  .swatches > * { width: 44px; height: 44px; min-height: 0; padding: 0; border: 1px solid #0003; border-radius: 50%; }
+  .swatches input { appearance: none; overflow: hidden; cursor: pointer; background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); }
+  .swatches input::-webkit-color-swatch-wrapper { padding: 10px; }
+  .swatches input::-webkit-color-swatch { border: 2px solid #fff; border-radius: 50%; }
+  .scenes { display: flex; flex-wrap: wrap; gap: .5rem; max-height: 17rem; overflow-y: auto; }
+  .scenes button { min-height: 40px; padding: 0 .85rem; font-size: .92rem; }
+  .scenes button { display: inline-flex; align-items: center; gap: .5rem; }
+  .separator { flex-basis: 100%; margin-top: .4rem; padding-top: .6rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .88rem; }
+  .dot { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1px solid #0004; }
+  .schedule .open { display: block; min-height: 0; padding: 0; background: none; text-align: left; }
+  .schedule .title { font-weight: 600; overflow-wrap: anywhere; }
+  .schedule .time { font-size: 1.5rem; font-weight: 600; }
+  .schedule.disabled .open { opacity: .6; }
+  dialog { width: min(32rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 1.5rem); padding: 1.25rem; color: var(--text); }
+  dialog::backdrop { background: #0008; }
+  dialog form { display: grid; gap: 1.1rem; }
+  select { width: 100%; height: 48px; padding: 0 .8rem; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
+  input[type=time], input[name=label] { width: 100%; height: 52px; padding: 0 .8rem; border: 1px solid var(--line); border-radius: 10px; background: var(--field); font-size: 1.3rem; }
+  .presets { display: grid; grid-template-columns: repeat(4, auto); gap: .35rem; margin-bottom: .5rem; }
+  .presets button { padding: 0 .3rem; font-size: .9rem; }
+  .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: .35rem; }
+  .days button { padding: 0; }
+  .checks label, .check { display: flex; align-items: center; gap: .6rem; min-height: 40px; }
+  .checks input, .check input { width: 20px; height: 20px; accent-color: var(--accent); }
+  #status { position: fixed; inset: auto 1rem 1rem; margin: 0 auto; max-width: 30rem; padding: .7rem 1rem; border-radius: 10px; background: var(--text); color: var(--bg); text-align: center; }
+  #status:empty { display: none; }
+</style>
+</head>
+<body>
+<h1>Lights</h1>
+<div id="lights"><p class="muted">Looking for lights…</p></div>
+
+<div class="head"><h2>Schedules</h2><button class="primary" id="add">Add schedule</button></div>
+<div id="schedules"></div>
+<p class="muted" id="clock"></p>
+<p id="status" role="status"></p>
+
+<template id="light-card">
+  <section class="card">
+    <div class="row">
+      <div class="grow"><input class="name" maxlength="40" aria-label="Light name" title="Click to rename"><div class="muted sub"></div></div>
+      <input type="checkbox" role="switch" class="switch" aria-label="Power">
+    </div>
+    <div class="look"></div>
+    <button class="plan">Schedule this light</button>
+  </section>
+</template>
+
+<template id="all-card">
+  <section class="card">
+    <div class="row">
+      <h2 class="grow">All lights</h2>
+      <button class="on">On</button><button class="off">Off</button>
+    </div>
+    <div class="look"></div>
+  </section>
+</template>
+
+<template id="look">
+  <label><span>Brightness <output></output></span><input type="range" name="dimming" min="10" max="100" value="80"></label>
+  <div class="tabs">
+    <button type="button" data-mode="white">White</button><button type="button" data-mode="color">Color</button><button type="button" data-mode="scene">Scene</button>
+  </div>
+  <div data-panel="white"><label><span><span>Warm</span><span>Cool</span></span><input type="range" name="temp" min="2200" max="6500" step="100" value="2700" aria-label="White warmth"></label></div>
+  <div data-panel="color" class="swatches"></div>
+  <div data-panel="scene" class="scenes"></div>
+</template>
+
+<template id="schedule-card">
+  <section class="card schedule row">
+    <button class="open grow"><div class="title"></div><div class="time"></div><div class="what"></div><div class="muted when"></div></button>
+    <input type="checkbox" role="switch" class="switch" aria-label="Schedule enabled">
+  </section>
+</template>
+
+<dialog id="editor" aria-labelledby="editor-title">
+  <form method="dialog">
+    <h2 id="editor-title"></h2>
+    <label class="field"><span>Name (optional)</span><input name="label" maxlength="40" placeholder="For example, Wake up" autocomplete="off"></label>
+    <label class="field"><span>Time</span><input type="time" name="time" required></label>
+    <div class="field"><span>Repeat on</span><div class="presets"><button type="button" value="0123456">Every day</button><button type="button" value="12345">Weekdays</button><button type="button" value="06">Weekends</button><button type="button" value="">Once</button></div><div class="days"></div><div class="muted" id="repeat"></div></div>
+    <div class="field" id="which"><span>Lights</span><div class="checks"><label><input type="checkbox" name="all">All lights, including any added later</label><div id="each"></div></div></div>
+    <div class="tabs" id="action"><button type="button" value="on">Turn on</button><button type="button" value="off">Turn off</button></div>
+    <div class="look" style="margin: 0"></div>
+    <div class="field" id="off">
+      <label class="check"><input type="checkbox" name="autoOff">Turn off automatically</label>
+      <div id="off-at"><input type="time" name="offTime" aria-label="Turn off at"><div class="muted" id="off-note"></div></div>
+    </div>
+    <label class="field" id="fade"><span>Brighten gradually</span><select name="fade">
+      <option value="0">No, turn on right away</option>
+      <option value="1">Over 1 minute</option><option value="5">Over 5 minutes</option><option value="10">Over 10 minutes</option>
+      <option value="15">Over 15 minutes</option><option value="20">Over 20 minutes</option><option value="30">Over 30 minutes</option>
+      <option value="45">Over 45 minutes</option><option value="60">Over 1 hour</option><option value="120">Over 2 hours</option>
+    </select><div class="muted" id="fade-note"></div></label>
+    <div class="row">
+      <button type="button" class="danger" id="delete">Delete</button><span class="grow"></span>
+      <button type="button" id="test">Test</button>
+      <button type="button" id="cancel">Cancel</button><button class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+// The bulb's built-in scenes, in id order from 1, with a rough color for each.
+const SCENES = Object.entries({
+  "Ocean": "#0a5cff, #00c8d7", "Romance": "#ff2e63, #a0207a", "Sunset": "#ff5e3a, #ffb03a", "Party": "#ff00c8, #00e5ff, #ffe600",
+  "Fireplace": "#ff4500, #ffa000", "Cozy": "#ffad5c", "Forest": "#0b8a3a, #8fd14f", "Pastel colors": "#ffc1dc, #c1e1ff, #d5ffc9",
+  "Wake up": "#ffb35c, #fff3d6", "Bedtime": "#ff9a3c, #7a3500", "Warm white": "#ffcf8f", "Daylight": "#fff6e5", "Cool white": "#dbe9ff",
+  "Night light": "#c46a1b", "Focus": "#eef4ff", "Relax": "#ffc27a", "True colors": "#fff1dc", "TV time": "#5b5bd6, #9db4ff",
+  "Plant growth": "#d400ff, #ff2d55", "Spring": "#9be15d, #ffb7d5", "Summer": "#ffd400, #ff8a00", "Fall": "#c4501b, #e0a030",
+  "Deep dive": "#001f8a, #0077b6", "Jungle": "#0f7a2f, #c0e000", "Mojito": "#5fe08a, #d8ff9e", "Club": "#7a00ff, #ff0080",
+  "Christmas": "#e00020 50%, #009a3e 50%", "Halloween": "#ff6a00 50%, #6a00b8 50%", "Candlelight": "#ff9329, #ffc870",
+  "Golden white": "#ffc05a", "Pulse": "#ffffff, #8a8a8a", "Steampunk": "#b87333, #e0b070",
+}).map(([name, dot], i) => ({ name, dot, id: i + 1 }));
+// Our own scene: a plain color and brightness rather than one built into the bulb.
+const INTIMATE = { name: "Intimate", dot: "#ff0500, #7a0000", id: "intimate", set: { r: 255, g: 5, b: 0, dimming: 25 } };
+const COMMON = ["Warm white", "Daylight", "Cool white", "Cozy", "Relax", "Focus", "Night light", "Bedtime"];
+const TOP_SCENES = [INTIMATE, ...COMMON.map(name => SCENES.find(s => s.name === name))];
+const ALL_SCENES = [...TOP_SCENES, ...SCENES.filter(s => !TOP_SCENES.includes(s))];
+const sceneOf = set => set.sceneId ? SCENES[set.sceneId - 1]
+  : ["r", "g", "b"].every(k => set[k] === INTIMATE.set[k]) ? INTIMATE : undefined;
+const COLORS = { Red: "#ff0000", Orange: "#ff6a00", Yellow: "#ffc800", Green: "#00ff00", Teal: "#00ffb0",
+  Blue: "#0000ff", Purple: "#8000ff", Pink: "#ff0080" };
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const clone = id => document.getElementById(id).content.cloneNode(true);
+const press = (button, on) => button.setAttribute("aria-pressed", !!on);
+const pressed = button => button.getAttribute("aria-pressed") === "true";
+const toRgb = hex => ({ r: parseInt(hex.slice(1, 3), 16), g: parseInt(hex.slice(3, 5), 16), b: parseInt(hex.slice(5), 16) });
+const toHex = ({ r, g, b }) => "#" + [r, g, b].map(v => v.toString(16).padStart(2, "0")).join("");
+const clockTime = hhmm => new Date("2000-01-01T" + hhmm).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+let lights = [], schedules = [];
+const cards = new Map(); // mac, or "all" -> { root, look }
+let sending = 0, changes = 0, statusTimer;
+
+function say(text) {
+  // An open dialog covers the rest of the page, so the message has to go inside it.
+  ($("dialog[open]") || document.body).append($("#status"));
+  $("#status").textContent = text;
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => $("#status").textContent = "", 6000);
+}
+
+async function api(method, path, body) {
+  const options = { method, signal: AbortSignal.timeout(10000) };
+  if (body !== undefined) Object.assign(options, { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const response = await fetch(path, options);
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error);
+  return result;
+}
+
+const attempt = action => action().catch(e => say("That didn't work: " + e.message));
+
+/* ---- Brightness + white / color / scene picker, shared by lights and schedules ---- */
+
+function makeLook(root, onChange = () => {}) {
+  root.append(clone("look"));
+  const dimming = $("[name=dimming]", root), temp = $("[name=temp]", root);
+  const custom = Object.assign(document.createElement("input"), { type: "color", value: "#ffffff", title: "Pick any color" });
+  custom.setAttribute("aria-label", "Pick any color");
+  let mode = "white", scene, browsing = false;
+
+  function draw() {
+    $("output", root).textContent = dimming.value + "%";
+    $$("[data-mode]", root).forEach(b => press(b, b.dataset.mode === mode));
+    $$("[data-panel]", root).forEach(p => p.hidden = p.dataset.panel !== mode);
+    $$(".scenes button", root).forEach((b, i) => press(b, ALL_SCENES[i] === scene));
+  }
+  function current() {
+    if (mode === "scene" && scene === INTIMATE) return toRgb(toHex(INTIMATE.set));
+    if (mode === "scene" && scene) return { sceneId: scene.id };
+    return mode === "color" ? toRgb(custom.value) : { temp: +temp.value };
+  }
+  function changed(part) { browsing = false; draw(); onChange(part); }
+
+  for (const [name, hex] of Object.entries(COLORS)) {
+    const b = Object.assign(document.createElement("button"), { type: "button", title: name });
+    b.setAttribute("aria-label", name);
+    b.style.background = hex;
+    b.onclick = () => { custom.value = hex; changed(current()); };
+    $(".swatches", root).append(b);
+  }
+  $(".swatches", root).append(custom);
+  for (const option of ALL_SCENES) {
+    if (option === ALL_SCENES[TOP_SCENES.length]) {
+      const separator = Object.assign(document.createElement("div"), { className: "separator", textContent: "More scenes" });
+      $(".scenes", root).append(separator);
+    }
+    const b = Object.assign(document.createElement("button"), { type: "button" });
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.style.background = `linear-gradient(135deg, ${option.dot}${option.dot.includes(",") ? "" : ", " + option.dot})`;
+    b.append(dot, option.name);
+    b.onclick = () => {
+      scene = option;
+      if (option.set) dimming.value = option.set.dimming;
+      changed(option.set || current());
+    };
+    $(".scenes", root).append(b);
+  }
+  $$("[data-mode]", root).forEach(b => b.onclick = () => { mode = b.dataset.mode; browsing = true; draw(); });
+  dimming.oninput = () => { const keep = browsing; changed({ dimming: +dimming.value }); browsing = keep; };
+  temp.oninput = custom.oninput = () => changed(current());
+  draw();
+
+  return {
+    value: () => ({ dimming: +dimming.value, ...current() }),
+    // While someone is browsing another tab, leave the tab they are looking at alone.
+    show(state) {
+      if (state.dimming) dimming.value = state.dimming;
+      scene = sceneOf(state);
+      if (state.temp) temp.value = state.temp;
+      if (state.r !== undefined && document.activeElement !== custom) custom.value = toHex(state);
+      if (!browsing) mode = scene ? "scene" : state.r !== undefined ? "color" : "white";
+      draw();
+    },
+  };
+}
+
+/* ---- Lights ---- */
+
+// Only one request per card is in flight; while dragging, just the newest value is kept.
+function makeSender(mac) {
+  let next = null, busy = false;
+  return async set => {
+    next = { ...(set.dimming ? next : {}), ...set };
+    changes++;
+    if (busy) return;
+    busy = true; sending++;
+    await attempt(async () => {
+      while (next) {
+        const body = mac === "all" ? { set: next } : { macs: [mac], set: next };
+        next = null;
+        const failed = Object.values(await api("POST", "/api/lights", body)).filter(ok => !ok).length;
+        if (failed) say(failed === 1 ? "The light did not respond." : failed + " lights did not respond.");
+      }
+    });
+    next = null; busy = false; sending--;
+    refresh();
+  };
+}
+
+const lightName = light => light.name || "Light " + light.mac.slice(-4).toUpperCase();
+
+function makeCard(mac) {
+  const root = clone(mac === "all" ? "all-card" : "light-card").firstElementChild;
+  const send = makeSender(mac);
+  const look = makeLook($(".look", root), part => send({ state: true, ...part }));
+  if (mac === "all") {
+    $(".on", root).onclick = () => send({ state: true });
+    $(".off", root).onclick = () => send({ state: false });
+    $("#lights").prepend(root);
+  } else {
+    $(".switch", root).onchange = e => send({ state: e.target.checked });
+    $(".plan", root).onclick = () => edit(null, [mac]);
+    const name = $(".name", root);
+    name.onkeydown = e => e.key === "Enter" && name.blur();
+    name.onchange = () => attempt(async () => {
+      changes++;
+      await api("PUT", "/api/names", { mac, name: name.value });
+      refresh();
+    });
+    $("#lights").append(root);
+  }
+  cards.set(mac, { root, look });
+  return cards.get(mac);
+}
+
+function showLight(light) {
+  const { root, look } = cards.get(light.mac) || makeCard(light.mac);
+  const state = light.state || {};
+  const name = $(".name", root);
+  if (document.activeElement !== name) name.value = lightName(light);
+  $(".sub", root).textContent = !light.online ? "Not responding. Is it switched off at the wall?" : state.state ? "On" : "Off";
+  $(".switch", root).checked = !!state.state;
+  $(".switch", root).hidden = $(".look", root).hidden = !light.online;
+  if (light.online) look.show(state);
+}
+
+async function refresh() {
+  if (sending || document.hidden) return;
+  const before = changes;
+  try {
+    const [found, saved] = await Promise.all([api("GET", "/api/lights"), api("GET", "/api/schedules")]);
+    if (changes !== before) return; // changed meanwhile, so this answer is stale
+    lights = found;
+    if (!cards.size) $("#lights").replaceChildren();
+    lights.forEach(showLight);
+    if (lights.length > 1 && !cards.has("all")) makeCard("all");
+    if (!lights.length) $("#lights").innerHTML = '<p class="muted">No lights found. Check that they are switched on.</p>';
+    if (JSON.stringify(saved.schedules) !== JSON.stringify(schedules) || !$("#schedules").children.length) {
+      schedules = saved.schedules;
+      showSchedules();
+    }
+    $("#clock").textContent = `Schedules run on the Pi, where it is now ${clockTime(saved.now)}.`;
+  } catch (e) {
+    say("Can't reach the server: " + e.message);
+  }
+}
+
+/* ---- Schedules ---- */
+
+function describeDays(days) {
+  const key = days.join("");
+  return key === "" ? "Once" : key === "0123456" ? "Every day" : key === "12345" ? "Weekdays" : key === "06" ? "Weekends"
+    : days.map(d => DAYS[d].slice(0, 3)).join(", ");
+}
+
+function describeSet({ set, fade_minutes }) {
+  if (!set.state) return "Turn off";
+  const scene = sceneOf(set);
+  const look = scene ? scene.name : set.r !== undefined
+    ? Object.keys(COLORS).find(name => COLORS[name] === toHex(set)) || "Custom color"
+    : set.temp < 3500 ? "Warm white" : set.temp < 5000 ? "Neutral white" : "Cool white";
+  return `Turn on · ${look} · ${set.dimming}%` + (fade_minutes ? ` · brightens over ${fade_minutes} min` : "");
+}
+
+function describeLights(macs) {
+  if (!macs) return "All lights";
+  return macs.map(mac => lightName(lights.find(l => l.mac === mac) || { mac })).join(", ");
+}
+
+function showSchedules() {
+  const sorted = [...schedules].sort((a, b) => a.time.localeCompare(b.time));
+  $("#schedules").replaceChildren(...sorted.map(schedule => {
+    const root = clone("schedule-card").firstElementChild;
+    root.classList.toggle("disabled", !schedule.enabled);
+    $(".title", root).textContent = schedule.name;
+    $(".title", root).hidden = !schedule.name;
+    $(".time", root).textContent = clockTime(schedule.time) + (schedule.off_time ? " – " + clockTime(schedule.off_time) : "");
+    $(".what", root).textContent = describeSet(schedule);
+    $(".when", root).textContent = describeDays(schedule.days) + " · " + describeLights(schedule.macs);
+    $(".open", root).onclick = () => edit(schedule);
+    $(".switch", root).checked = schedule.enabled;
+    $(".switch", root).onchange = e => saveSchedule({ ...schedule, enabled: e.target.checked });
+    return root;
+  }));
+  if (!sorted.length) $("#schedules").innerHTML = '<p class="card muted">Nothing scheduled yet. Add one to turn your lights on or off automatically.</p>';
+}
+
+const saveSchedule = schedule => attempt(async () => {
+  changes++;
+  try { await api("PUT", "/api/schedules", schedule); }
+  finally { schedules = []; $("#schedules").replaceChildren(); await refresh(); }
+});
+
+const editor = $("#editor"), form = $("form", editor), editorLook = makeLook($(".look", editor));
+let editing = null;
+
+DAYS.forEach(day => {
+  const b = Object.assign(document.createElement("button"), { type: "button", textContent: day[0], title: day });
+  b.setAttribute("aria-label", day);
+  b.onclick = () => { press(b, !pressed(b)); showRepeat(); };
+  $(".days").append(b);
+});
+const chosenDays = () => $$(".days button").flatMap((b, i) => pressed(b) ? [i] : []);
+const setDays = days => { $$(".days button").forEach((b, i) => press(b, days.includes(i))); showRepeat(); };
+function showRepeat() {
+  const days = chosenDays();
+  $$(".presets button").forEach(b => press(b, b.value === days.join("")));
+  $("#repeat").textContent = days.length ? describeDays(days) : "Runs one time, the next time the clock reaches it.";
+}
+$$(".presets button").forEach(b => b.onclick = () => setDays([...b.value].map(Number)));
+
+function setAction(on) {
+  $$("#action button").forEach(b => press(b, (b.value === "on") === on));
+  showOff();
+  $(".look", editor).hidden = $("#fade").hidden = $("#off").hidden = !on;
+}
+$$("#action button").forEach(b => b.onclick = () => setAction(b.value === "on"));
+
+function showFade() {
+  const minutes = +form.fade.value;
+  const end = new Date("2000-01-01T" + (form.time.value || "00:00"));
+  end.setMinutes(end.getMinutes() + minutes);
+  $("#fade-note").textContent = minutes ? `Starts at 10% and reaches full setting at ${end.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Changing the brightness yourself stops it.` : "";
+}
+function showOff() {
+  $("#off-at").hidden = !form.autoOff.checked;
+  form.offTime.required = form.autoOff.checked && pressed($("#action button"));
+  $("#off-note").textContent = form.offTime.value && form.offTime.value < form.time.value ? "The next day" : "";
+}
+form.fade.onchange = showFade;
+form.autoOff.onchange = form.offTime.oninput = showOff;
+form.time.oninput = () => { showFade(); showOff(); };
+
+function edit(schedule, macsForNew = null) {
+  editing = schedule || { id: 0, enabled: true, time: "19:00", days: [0, 1, 2, 3, 4, 5, 6], macs: macsForNew, fade_minutes: 0, set: { state: true, dimming: 80, temp: 2700 } };
+  $("#editor-title").textContent = schedule ? "Edit schedule" : "New schedule";
+  $("#delete").hidden = !schedule;
+  form.label.value = editing.name || "";
+  form.time.value = editing.time;
+  setDays(editing.days);
+  const macs = new Set([...lights.map(l => l.mac), ...(editing.macs || [])]);
+  $("#each").replaceChildren(...[...macs].map(mac => {
+    const label = document.createElement("label");
+    const box = Object.assign(document.createElement("input"), { type: "checkbox", value: mac, checked: !!editing.macs?.includes(mac) });
+    label.append(box, describeLights([mac]));
+    return label;
+  }));
+  form.all.checked = !editing.macs;
+  showChecks();
+  form.fade.value = editing.fade_minutes;
+  form.autoOff.checked = !!editing.off_time;
+  form.offTime.value = editing.off_time || "23:00";
+  showOff();
+  showFade();
+  setAction(!!editing.set.state);
+  editorLook.show(editing.set.state ? editing.set : { dimming: 80, temp: 2700 });
+  editor.showModal();
+}
+
+const showChecks = () => $("#each").hidden = form.all.checked;
+form.all.onchange = showChecks;
+$("#add").onclick = () => edit(null);
+$("#cancel").onclick = () => editor.close();
+$("#delete").onclick = () => { editor.close(); attempt(async () => { changes++; await api("DELETE", "/api/schedules/" + editing.id); await refresh(); }); };
+// The schedule as filled in, or null (with a message) when no light is picked.
+function fromForm() {
+  const picked = form.all.checked ? null : $$("#each input").filter(b => b.checked).map(b => b.value);
+  if (!form.reportValidity()) return null;
+  if (form.autoOff.checked && form.offTime.value === form.time.value && pressed($("#action button"))) { say("The on and off times are the same."); return null; }
+  if (picked && !picked.length) { say("Pick at least one light."); return null; }
+  const on = pressed($("#action button"));
+  return {
+    ...editing, name: form.label.value, enabled: true, time: form.time.value, days: chosenDays(),
+    macs: picked,
+    fade_minutes: on ? +form.fade.value : 0,
+    off_time: on && form.autoOff.checked ? form.offTime.value : null,
+    set: on ? { state: true, ...editorLook.value() } : { state: false },
+  };
+}
+
+form.onsubmit = e => {
+  const schedule = fromForm();
+  schedule ? saveSchedule(schedule) : e.preventDefault();
+};
+$("#test").onclick = () => {
+  const schedule = fromForm();
+  if (schedule) attempt(async () => {
+    const { seconds } = await api("POST", "/api/schedules/test", schedule);
+    say(`Testing now${schedule.fade_minutes ? ", with the brightening sped up" : ""}. The light goes back to how it was in about ${seconds} seconds.`);
+    $("#test").disabled = true;
+    setTimeout(() => $("#test").disabled = false, (seconds + 3) * 1000);
+  });
+};
+
+refresh();
+setInterval(refresh, 5000);
+document.addEventListener("visibilitychange", refresh);
+</script>
+</body>
+</html>

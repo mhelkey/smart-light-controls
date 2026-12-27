@@ -1,0 +1,18 @@
+[Unit]
+Description=Keep smart lights reachable while their internet access is paused
+After=network-online.target smart-light-controls.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/smart-light-neighbors.sh /var/lib/private/smart-light-controls/bulbs.json
+Restart=always
+RestartSec=5
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_NETLINK AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

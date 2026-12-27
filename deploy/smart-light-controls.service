@@ -1,0 +1,35 @@
+[Unit]
+Description=Smart light controls (WiZ) web server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/smart-light-controls
+Environment=LISTEN=0.0.0.0:8090
+Environment=STATE_FILE=/var/lib/smart-light-controls/state.json
+# Schedules run in this time zone, whatever the Pi itself is set to.
+Environment=TZ=America/Los_Angeles
+StateDirectory=smart-light-controls
+Restart=always
+RestartSec=5
+
+# LAN only: the kernel drops all other traffic to and from this service, including
+# Tailscale. Change the subnet here if the home network's range ever changes.
+IPAddressDeny=any
+IPAddressAllow=localhost 192.168.4.0/22 255.255.255.255
+
+DynamicUser=yes
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+SystemCallFilter=@system-service
+MemoryMax=64M
+
+[Install]
+WantedBy=multi-user.target
