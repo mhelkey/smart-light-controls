@@ -157,7 +157,7 @@ const SCENES = Object.entries({
   "Golden white": "#ffc05a", "Pulse": "#ffffff, #8a8a8a", "Steampunk": "#b87333, #e0b070",
 }).map(([name, dot], i) => ({ name, dot, id: i + 1 }));
 // Our own scene: a plain color and brightness rather than one built into the bulb.
-const INTIMATE = { name: "Intimate", dot: "#ff0500, #7a0000", id: "intimate", set: { r: 255, g: 5, b: 0, dimming: 25 } };
+const INTIMATE = { name: "Intimate", dot: "#ff0500, #7a0000", id: "intimate", set: { r: 255, g: 5, b: 0, dimming: 75 } };
 const COMMON = ["Warm white", "Daylight", "Cool white", "Cozy", "Relax", "Focus", "Night light", "Bedtime"];
 const TOP_SCENES = [INTIMATE, ...COMMON.map(name => SCENES.find(s => s.name === name))];
 const ALL_SCENES = [...TOP_SCENES, ...SCENES.filter(s => !TOP_SCENES.includes(s))];
