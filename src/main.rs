@@ -183,6 +183,7 @@ mod tests {
     fn only_local_hosts_are_accepted() {
         for good in [
             "192.168.4.27:8090",
+            "100.101.102.103:8090", // Tailscale
             "raspberrypi.local:8090",
             "raspberrypi",
             "localhost:1",

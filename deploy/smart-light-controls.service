@@ -13,10 +13,10 @@ StateDirectory=smart-light-controls
 Restart=always
 RestartSec=5
 
-# LAN only: the kernel drops all other traffic to and from this service, including
-# Tailscale. Change the subnet here if the home network's range ever changes.
+# LAN and Tailscale (100.64.0.0/10) only: the kernel drops all other traffic to and from
+# this service. Change the LAN subnet here if the home network's range ever changes.
 IPAddressDeny=any
-IPAddressAllow=localhost 192.168.4.0/22 255.255.255.255
+IPAddressAllow=localhost 192.168.4.0/22 100.64.0.0/10 255.255.255.255
 
 DynamicUser=yes
 CapabilityBoundingSet=

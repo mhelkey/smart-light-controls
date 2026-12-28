@@ -56,10 +56,11 @@ days count from Sunday = 0 (empty means once), and `macs: null` means every ligh
 
 ## Security
 
-- There is no login: anyone on the LAN can use the page. The bulbs' own protocol has no
-  authentication either.
-- The systemd unit only allows traffic to and from `192.168.4.0/22`, so the page is not
-  reachable over Tailscale or the internet. Update the unit if the LAN range changes.
+- There is no login: anyone on the LAN or your tailnet can use the page. The bulbs' own
+  protocol has no authentication either.
+- The systemd unit only allows traffic to and from `192.168.4.0/22` (the LAN) and
+  `100.64.0.0/10` (Tailscale IPv4), so the page is not reachable from the internet. Open it
+  at `http://<the Pi's Tailscale IP>:8090`. Update the unit if the LAN range changes.
 - Requests with a non-local `Host`, or without a JSON content type, are refused so other
   websites can't control the lights through a visitor's browser.
 - Keep the bulbs themselves off the internet at the router. "Allow local communication"
