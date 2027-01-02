@@ -1,7 +1,10 @@
+mod place;
 mod scheduler;
 mod store;
 mod wiz;
 
+use chrono::Utc;
+use place::{local_minute, When};
 use serde_json::{json, Value};
 use std::io::Read;
 use std::path::PathBuf;
@@ -78,10 +81,11 @@ fn route(request: &mut Request, wiz: &Arc<Wiz>, store: &Store) -> Reply {
         },
         (Method::Post, "/api/lights") => read_json(request).and_then(|b| set_lights(b, wiz)),
         (Method::Put, "/api/names") => read_json(request).and_then(|b| rename(b, store)),
-        (Method::Get, "/api/schedules") => Ok(json!({
-            "now": chrono::Local::now().format("%H:%M").to_string(),
-            "schedules": store.schedules(),
-        })),
+        (Method::Get, "/api/schedules") => Ok(schedules(store)),
+        (Method::Put, "/api/location") => read_json(request)
+            .and_then(|b| serde_json::from_value(b).map_err(|e| e.to_string()))
+            .and_then(|location| store.set_location(location))
+            .map(|()| json!({})),
         (Method::Put, "/api/schedules") => read_json(request)
             .and_then(|b| serde_json::from_value(b).map_err(|e| e.to_string()))
             .and_then(|schedule| store.save_schedule(schedule))
@@ -130,6 +134,24 @@ fn with_names(mut lights: Vec<Value>, store: &Store) -> Value {
         light["name"] = json!(name);
     }
     json!(lights)
+}
+
+/// The schedules, with what the page needs to explain them: the city (null until one is
+/// set), the time there, and today's sunrise and sunset (null if there is none).
+fn schedules(store: &Store) -> Value {
+    let location = store.location();
+    let now = local_minute(location.as_ref(), Utc::now());
+    let sun = |event: &str| {
+        let time = When::parse(event)?.on(now.date(), location.as_ref())?;
+        Some(time.format("%H:%M").to_string())
+    };
+    json!({
+        "now": now.format("%H:%M").to_string(),
+        "sunrise": sun("sunrise"),
+        "sunset": sun("sunset"),
+        "location": location,
+        "schedules": store.schedules(),
+    })
 }
 
 /// Body: `{"macs": ["..."], "set": {...}}`. Leave out `macs` to change every light.

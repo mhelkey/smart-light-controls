@@ -60,6 +60,12 @@
   dialog form { display: grid; gap: 1.1rem; }
   select { width: 100%; height: 48px; padding: 0 .8rem; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
   input[type=time], input[name=label] { width: 100%; height: 52px; padding: 0 .8rem; border: 1px solid var(--line); border-radius: 10px; background: var(--field); font-size: 1.3rem; }
+  input[name=city] { flex: 1; min-width: 0; height: 48px; padding: 0 .8rem; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
+  #cities { display: grid; gap: .4rem; }
+  #cities button { padding: .5rem .8rem; text-align: left; }
+  #place { margin-bottom: .75rem; }
+  #city-name { font-weight: 600; overflow-wrap: anywhere; }
+  .time-input .tabs { margin-bottom: .5rem; }
   .presets { display: grid; grid-template-columns: repeat(4, auto); gap: .35rem; margin-bottom: .5rem; }
   .presets button { padding: 0 .3rem; font-size: .9rem; }
   .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: .35rem; }
@@ -75,6 +81,10 @@
 <div id="lights"><p class="muted">Looking for lights…</p></div>
 
 <div class="head"><h2>Schedules</h2><button class="primary" id="add">Add schedule</button></div>
+<div class="row" id="place" hidden>
+  <div class="grow"><div id="city-name"></div><div class="muted" id="sun"></div></div>
+  <button id="change-city"></button>
+</div>
 <div id="schedules"></div>
 <p class="muted" id="clock"></p>
 <p id="status" role="status"></p>
@@ -117,18 +127,34 @@
   </section>
 </template>
 
+<template id="time-input">
+  <div class="tabs"><button type="button" value="clock">Clock time</button><button type="button" value="sunrise">Sunrise</button><button type="button" value="sunset">Sunset</button></div>
+  <input type="time"><select></select>
+</template>
+
+<!-- Before the editor, so that messages go here when it is open on top of the editor. -->
+<dialog id="city" aria-labelledby="city-title">
+  <form>
+    <h2 id="city-title">Your city</h2>
+    <div class="muted">Used for sunrise, sunset and the time zone of every schedule.</div>
+    <div class="row"><input name="city" required minlength="2" placeholder="City name" aria-label="City name" autocomplete="off"><button class="primary">Search</button></div>
+    <div id="cities" aria-live="polite"></div>
+    <div class="row"><span class="muted grow">Search by <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>, data from GeoNames</span><button type="button" id="close-city">Cancel</button></div>
+  </form>
+</dialog>
+
 <dialog id="editor" aria-labelledby="editor-title">
   <form method="dialog">
     <h2 id="editor-title"></h2>
     <label class="field"><span>Name (optional)</span><input name="label" maxlength="40" placeholder="For example, Wake up" autocomplete="off"></label>
-    <label class="field"><span>Time</span><input type="time" name="time" required></label>
+    <div class="field"><span>Time</span><div class="time-input" id="on-at"></div><div class="muted" id="on-note"></div></div>
     <div class="field"><span>Repeat on</span><div class="presets"><button type="button" value="0123456">Every day</button><button type="button" value="12345">Weekdays</button><button type="button" value="06">Weekends</button><button type="button" value="">Once</button></div><div class="days"></div><div class="muted" id="repeat"></div></div>
     <div class="field" id="which"><span>Lights</span><div class="checks"><label><input type="checkbox" name="all">All lights, including any added later</label><div id="each"></div></div></div>
     <div class="tabs" id="action"><button type="button" value="on">Turn on</button><button type="button" value="off">Turn off</button></div>
     <div class="look" style="margin: 0"></div>
     <div class="field" id="off">
       <label class="check"><input type="checkbox" name="autoOff">Turn off automatically</label>
-      <div id="off-at"><input type="time" name="offTime" aria-label="Turn off at"><div class="muted" id="off-note"></div></div>
+      <div id="off-at"><div class="time-input"></div><div class="muted" id="off-note"></div></div>
     </div>
     <label class="field" id="fade"><span>Brighten gradually</span><select name="fade">
       <option value="0">No, turn on right away</option>
@@ -177,6 +203,7 @@ const toHex = ({ r, g, b }) => "#" + [r, g, b].map(v => v.toString(16).padStart(
 const clockTime = hhmm => new Date("2000-01-01T" + hhmm).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 let lights = [], schedules = [];
+let place = { location: null, sunrise: null, sunset: null }; // The city, and the sun there today.
 const cards = new Map(); // mac, or "all" -> { root, look }
 let sending = 0, changes = 0, statusTimer;
 
@@ -337,14 +364,164 @@ async function refresh() {
     lights.forEach(showLight);
     if (lights.length > 1 && !cards.has("all")) makeCard("all");
     if (!lights.length) $("#lights").innerHTML = '<p class="muted">No lights found. Check that they are switched on.</p>';
-    if (JSON.stringify(saved.schedules) !== JSON.stringify(schedules) || !$("#schedules").children.length) {
+    const { location, sunrise, sunset } = saved, samePlace = JSON.stringify(place) === JSON.stringify({ location, sunrise, sunset });
+    place = { location, sunrise, sunset };
+    showPlace();
+    if (!samePlace || JSON.stringify(saved.schedules) !== JSON.stringify(schedules) || !$("#schedules").children.length) {
       schedules = saved.schedules;
       showSchedules();
     }
-    $("#clock").textContent = `Schedules run on the Pi, where it is now ${clockTime(saved.now)}.`;
+    $("#clock").textContent = location
+      ? `Schedules run on the Pi, on ${location.name} time. It is now ${clockTime(saved.now)} there.`
+      : `Schedules run on the Pi, where it is now ${clockTime(saved.now)}.`;
   } catch (e) {
     say("Can't reach the server: " + e.message);
   }
+}
+
+/* ---- City ---- */
+
+function showPlace() {
+  const { location, sunrise, sunset } = place;
+  $("#place").hidden = false;
+  $("#city-name").textContent = location ? location.name : "No city set";
+  $("#sun").textContent = !location ? "Set your city to use sunrise and sunset."
+    : `Today: sunrise ${sunrise ? clockTime(sunrise) : "none"}, sunset ${sunset ? clockTime(sunset) : "none"}`;
+  $("#change-city").textContent = location ? "Change" : "Set city";
+}
+
+const cityDialog = $("#city"), cityForm = $("form", cityDialog);
+let afterCity = () => {}, citySearch = 0;
+
+function askCity(then = () => {}) {
+  afterCity = then;
+  citySearch++; // Ignore the answer to an earlier search.
+  cityForm.city.value = "";
+  $("#cities").replaceChildren();
+  cityDialog.showModal();
+}
+$("#change-city").onclick = () => askCity();
+$("#close-city").onclick = () => cityDialog.close();
+
+// The browser does the search, because the Pi has no internet access.
+async function findCities(name) {
+  const url = "https://geocoding-api.open-meteo.com/v1/search?count=8&name=" + encodeURIComponent(name);
+  const response = await fetch(url, { signal: AbortSignal.timeout(10000), referrerPolicy: "no-referrer" });
+  if (!response.ok) throw new Error("the city search is not available right now");
+  return ((await response.json()).results || []).filter(city => city.timezone);
+}
+
+cityForm.onsubmit = e => {
+  e.preventDefault();
+  const search = ++citySearch;
+  $("#cities").textContent = "Searching…";
+  attempt(async () => {
+    let found;
+    try { found = await findCities(cityForm.city.value.trim()); }
+    catch (error) { if (search === citySearch) $("#cities").replaceChildren(); throw error; }
+    if (search !== citySearch) return;
+    $("#cities").replaceChildren(...found.map(city => {
+      const name = [...new Set([city.name, city.admin1, city.country])].filter(Boolean).join(", ");
+      const b = Object.assign(document.createElement("button"), { type: "button", textContent: name });
+      b.onclick = () => attempt(async () => {
+        changes++;
+        await api("PUT", "/api/location", { name, latitude: city.latitude, longitude: city.longitude, timezone: city.timezone });
+        changes++;
+        cityDialog.close();
+        await refresh();
+        afterCity();
+        say("City set to " + name + ".");
+      });
+      return b;
+    }));
+    if (!found.length) $("#cities").textContent = "No city found. Try just its name, without the state or country.";
+  });
+};
+
+/* ---- Times: "HH:MM", or "sunrise" / "sunset" with an optional offset like "sunset-30" ---- */
+
+function parseTime(time) {
+  const [, event, offset] = /^(sunrise|sunset)([+-]\d+)?$/.exec(time) || [];
+  return event ? { event, offset: +(offset || 0) } : { event: null };
+}
+
+// Minutes after midnight today, or null when the sun doesn't rise or set (or there is no city).
+function minutesOf(time) {
+  const { event, offset } = parseTime(time);
+  const clock = event ? place[event] : time;
+  if (!clock) return null;
+  const [hours, minutes] = clock.split(":").map(Number);
+  return hours * 60 + minutes + (offset || 0);
+}
+
+function clockOf(minutes) {
+  const wrapped = (minutes + 2880) % 1440;
+  return clockTime([Math.floor(wrapped / 60), wrapped % 60].map(n => String(n).padStart(2, "0")).join(":"));
+}
+
+function describeOffset(event, offset) {
+  const size = Math.abs(offset), hours = size / 60;
+  const length = size < 60 ? size + " min" : hours === 1 ? "1 hour" : Number.isInteger(hours * 2) ? hours + " hours" : size + " min";
+  return offset ? `${length} ${offset < 0 ? "before" : "after"} ${event}` : "At " + event;
+}
+
+function describeTime(time) {
+  const { event, offset } = parseTime(time);
+  if (!event) return clockTime(time);
+  return offset ? describeOffset(event, offset) : event[0].toUpperCase() + event.slice(1);
+}
+
+// Same rule as on the server: whether a run on a day like today would end before it starts
+// and is left out. Only a clock time combined with the sun can do that.
+const canSkip = (on, off) => {
+  const [a, b] = [on, off].map(time => ({ sun: !!parseTime(time).event, morning: parseTime(time).event ? time.startsWith("sunrise") : time < "12:00" }));
+  return a.sun !== b.sun && a.morning === b.morning;
+};
+
+// Today's times for a schedule that uses the sun, otherwise "".
+function describeToday({ time, off_time }) {
+  const times = [time, off_time].filter(Boolean);
+  if (!times.some(t => parseTime(t).event)) return "";
+  const [on, off] = times.map(minutesOf);
+  if (on === null || off === null) return "No such time today";
+  if (off !== undefined && off <= on && canSkip(time, off_time)) return "Skipped today: the off time comes first";
+  return "Today " + clockOf(on) + (off === undefined ? "" : " – " + clockOf(off));
+}
+
+const OFFSETS = [180, 120, 90, 60, 45, 30, 20, 15, 10, 5];
+
+function makeTimeInput(root, label, onChange) {
+  root.append(clone("time-input"));
+  const clock = $("input", root), offsets = $("select", root), tabs = $$("button", root);
+  clock.setAttribute("aria-label", label);
+  offsets.setAttribute("aria-label", label + ", relative to the sun");
+  let event = null;
+  function draw(offset) {
+    tabs.forEach(b => press(b, b.value === (event || "clock")));
+    clock.hidden = clock.disabled = !!event;
+    offsets.hidden = !event;
+    if (!event) return;
+    const all = new Set([...OFFSETS.map(m => -m), 0, ...[...OFFSETS].reverse(), offset]);
+    offsets.replaceChildren(...[...all].sort((a, b) => a - b).map(m => new Option(describeOffset(event, m), m)));
+    offsets.value = offset;
+  }
+  function choose(next) {
+    event = next === "clock" ? null : next;
+    draw(0);
+    onChange();
+  }
+  tabs.forEach(b => b.onclick = () => b.value === "clock" || place.location ? choose(b.value) : askCity(() => choose(b.value)));
+  clock.oninput = offsets.onchange = () => onChange();
+  return {
+    require: on => clock.required = on,
+    value: () => !event ? clock.value : event + (+offsets.value ? (offsets.value > 0 ? "+" : "") + offsets.value : ""),
+    show(time, fallback) {
+      const parsed = parseTime(time);
+      event = parsed.event;
+      clock.value = event ? fallback : time;
+      draw(parsed.offset);
+    },
+  };
 }
 
 /* ---- Schedules ---- */
@@ -370,15 +547,15 @@ function describeLights(macs) {
 }
 
 function showSchedules() {
-  const sorted = [...schedules].sort((a, b) => a.time.localeCompare(b.time));
+  const sorted = [...schedules].sort((a, b) => (minutesOf(a.time) ?? 1440) - (minutesOf(b.time) ?? 1440));
   $("#schedules").replaceChildren(...sorted.map(schedule => {
     const root = clone("schedule-card").firstElementChild;
     root.classList.toggle("disabled", !schedule.enabled);
     $(".title", root).textContent = schedule.name;
     $(".title", root).hidden = !schedule.name;
-    $(".time", root).textContent = clockTime(schedule.time) + (schedule.off_time ? " – " + clockTime(schedule.off_time) : "");
+    $(".time", root).textContent = describeTime(schedule.time) + (schedule.off_time ? " – " + describeTime(schedule.off_time) : "");
     $(".what", root).textContent = describeSet(schedule);
-    $(".when", root).textContent = describeDays(schedule.days) + " · " + describeLights(schedule.macs);
+    $(".when", root).textContent = [describeDays(schedule.days), describeLights(schedule.macs), describeToday(schedule)].filter(Boolean).join(" · ");
     $(".open", root).onclick = () => edit(schedule);
     $(".switch", root).checked = schedule.enabled;
     $(".switch", root).onchange = e => saveSchedule({ ...schedule, enabled: e.target.checked });
@@ -395,6 +572,9 @@ const saveSchedule = schedule => attempt(async () => {
 
 const editor = $("#editor"), form = $("form", editor), editorLook = makeLook($(".look", editor));
 let editing = null;
+const onAt = makeTimeInput($("#on-at"), "Time", () => showTimes());
+const offAt = makeTimeInput($("#off-at .time-input"), "Turn off at", () => showTimes());
+const showTimes = () => { showFade(); showOff(); };
 
 DAYS.forEach(day => {
   const b = Object.assign(document.createElement("button"), { type: "button", textContent: day[0], title: day });
@@ -420,25 +600,30 @@ $$("#action button").forEach(b => b.onclick = () => setAction(b.value === "on"))
 
 function showFade() {
   const minutes = +form.fade.value;
-  const end = new Date("2000-01-01T" + (form.time.value || "00:00"));
-  end.setMinutes(end.getMinutes() + minutes);
-  $("#fade-note").textContent = minutes ? `Starts at 10% and reaches full setting at ${end.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Changing the brightness yourself stops it.` : "";
+  const start = minutesOf(onAt.value());
+  const end = start === null ? "" : ` at ${clockOf(start + minutes)}` + (parseTime(onAt.value()).event ? " today" : "");
+  $("#fade-note").textContent = minutes ? `Starts at 10% and reaches full setting${end}. Changing the brightness yourself stops it.` : "";
 }
 function showOff() {
   $("#off-at").hidden = !form.autoOff.checked;
-  form.offTime.required = form.autoOff.checked && pressed($("#action button"));
-  $("#off-note").textContent = form.offTime.value && form.offTime.value < form.time.value ? "The next day" : "";
+  offAt.require(form.autoOff.checked && pressed($("#action button")));
+  const today = time => parseTime(time).event ? describeToday({ time }) : "";
+  const time = onAt.value(), offTime = offAt.value(), on = minutesOf(time), off = minutesOf(offTime);
+  $("#on-note").textContent = today(time);
+  const note = !time || !offTime ? "" : canSkip(time, offTime) ? "Skipped on days when this comes before the on time."
+    : on !== null && off !== null && off < on ? "The next day." : "";
+  $("#off-note").textContent = [today(offTime), note].filter(Boolean).join(". ");
 }
 form.fade.onchange = showFade;
-form.autoOff.onchange = form.offTime.oninput = showOff;
-form.time.oninput = () => { showFade(); showOff(); };
+form.autoOff.onchange = showOff;
 
 function edit(schedule, macsForNew = null) {
   editing = schedule || { id: 0, enabled: true, time: "19:00", days: [0, 1, 2, 3, 4, 5, 6], macs: macsForNew, fade_minutes: 0, set: { state: true, dimming: 80, temp: 2700 } };
   $("#editor-title").textContent = schedule ? "Edit schedule" : "New schedule";
   $("#delete").hidden = !schedule;
   form.label.value = editing.name || "";
-  form.time.value = editing.time;
+  onAt.require(true);
+  onAt.show(editing.time, "19:00");
   setDays(editing.days);
   const macs = new Set([...lights.map(l => l.mac), ...(editing.macs || [])]);
   $("#each").replaceChildren(...[...macs].map(mac => {
@@ -451,7 +636,7 @@ function edit(schedule, macsForNew = null) {
   showChecks();
   form.fade.value = editing.fade_minutes;
   form.autoOff.checked = !!editing.off_time;
-  form.offTime.value = editing.off_time || "23:00";
+  offAt.show(editing.off_time || "23:00", "23:00");
   showOff();
   showFade();
   setAction(!!editing.set.state);
@@ -468,14 +653,14 @@ $("#delete").onclick = () => { editor.close(); attempt(async () => { changes++; 
 function fromForm() {
   const picked = form.all.checked ? null : $$("#each input").filter(b => b.checked).map(b => b.value);
   if (!form.reportValidity()) return null;
-  if (form.autoOff.checked && form.offTime.value === form.time.value && pressed($("#action button"))) { say("The on and off times are the same."); return null; }
+  if (form.autoOff.checked && offAt.value() === onAt.value() && pressed($("#action button"))) { say("The on and off times are the same."); return null; }
   if (picked && !picked.length) { say("Pick at least one light."); return null; }
   const on = pressed($("#action button"));
   return {
-    ...editing, name: form.label.value, enabled: true, time: form.time.value, days: chosenDays(),
+    ...editing, name: form.label.value, enabled: true, time: onAt.value(), days: chosenDays(),
     macs: picked,
     fade_minutes: on ? +form.fade.value : 0,
-    off_time: on && form.autoOff.checked ? form.offTime.value : null,
+    off_time: on && form.autoOff.checked ? offAt.value() : null,
     set: on ? { state: true, ...editorLook.value() } : { state: false },
   };
 }

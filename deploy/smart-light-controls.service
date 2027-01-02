@@ -7,7 +7,7 @@ After=network-online.target
 ExecStart=/usr/local/bin/smart-light-controls
 Environment=LISTEN=0.0.0.0:8090
 Environment=STATE_FILE=/var/lib/smart-light-controls/state.json
-# Schedules run in this time zone, whatever the Pi itself is set to.
+# Only used until a city is set on the page; schedules then use that city's time zone.
 Environment=TZ=America/Los_Angeles
 StateDirectory=smart-light-controls
 Restart=always

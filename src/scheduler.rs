@@ -1,8 +1,9 @@
 //! Runs schedules as local time passes.
 
+use crate::place::local_minute;
 use crate::store::{Schedule, Store};
 use crate::wiz::{Wiz, MIN_DIMMING};
-use chrono::{Local, NaiveDateTime, TimeDelta, Timelike};
+use chrono::{NaiveDateTime, TimeDelta, Utc};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -23,10 +24,17 @@ const PREVIEW_FADE: Duration = Duration::from_secs(15);
 const PREVIEW_HOLD: Duration = Duration::from_secs(5);
 
 pub fn run(store: &Store, wiz: &Arc<Wiz>) {
-    let mut last = this_minute();
+    let mut location = store.location();
+    let mut last = local_minute(location.as_ref(), Utc::now());
     loop {
         thread::sleep(Duration::from_secs(1));
-        let (minutes, next) = minutes_to_run(last, this_minute());
+        let now = Utc::now();
+        let before = local_minute(location.as_ref(), now);
+        location = store.location();
+        let minute = local_minute(location.as_ref(), now);
+        // Moving to another time zone is not time passing: nothing is caught up or held back.
+        last += minute - before;
+        let (minutes, next) = minutes_to_run(last, minute);
         last = next;
         for minute in minutes {
             let (off, on) = store.take_due(minute);
@@ -44,13 +52,6 @@ pub fn run(store: &Store, wiz: &Arc<Wiz>) {
             }
         }
     }
-}
-
-fn this_minute() -> NaiveDateTime {
-    let now = Local::now().naive_local();
-    now.with_second(0)
-        .and_then(|t| t.with_nanosecond(0))
-        .unwrap_or(now)
 }
 
 /// Returns the minutes to process, and the new "last processed" minute.

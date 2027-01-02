@@ -1,6 +1,7 @@
 //! Light names and schedules, kept in one JSON file.
 
-use chrono::{Datelike, NaiveDateTime, NaiveTime, TimeDelta};
+use crate::place::{Location, When};
+use chrono::{Datelike, NaiveDate, NaiveDateTime, TimeDelta};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -23,7 +24,7 @@ pub struct Schedule {
     #[serde(default)]
     pub name: String,
     pub enabled: bool,
-    /// Local time, `HH:MM`.
+    /// Local time, as understood by [`When`]: `HH:MM`, `sunrise`, `sunset-30`, ...
     pub time: String,
     /// 0 = Sunday. Empty means "run once, then switch off".
     pub days: Vec<u32>,
@@ -34,7 +35,8 @@ pub struct Schedule {
     /// When not 0, start dim and brighten to `set.dimming` over this many minutes.
     #[serde(default)]
     pub fade_minutes: u64,
-    /// When to turn the lights off again, `HH:MM`. Earlier than `time` means the next day.
+    /// When to turn the lights off again, written like `time`. Earlier than `time` means the
+    /// next day.
     #[serde(default)]
     pub off_time: Option<String>,
     /// Set by the server while a one-time schedule waits for its off time.
@@ -45,10 +47,9 @@ pub struct Schedule {
 impl Schedule {
     pub fn validated(mut self) -> Result<Self, String> {
         self.name = clean_name(&self.name)?;
-        let time = &self.time;
-        if !is_time(time) {
-            return Err("time must be HH:MM".into());
-        }
+        let time = When::parse(&self.time).ok_or(
+            "time must be HH:MM, or sunrise or sunset with up to 180 minutes, like sunset-30",
+        )?;
         if self.days.iter().any(|d| *d > 6) {
             return Err("days must be from 0 to 6".into());
         }
@@ -66,8 +67,8 @@ impl Schedule {
             return Err("fade_minutes needs state: true and a dimming value".into());
         }
         if let Some(off_time) = &self.off_time {
-            if !is_time(off_time) || *off_time == self.time {
-                return Err("off_time must be HH:MM and differ from time".into());
+            if When::parse(off_time).is_none_or(|off| off == time) {
+                return Err("off_time must be written like time and differ from it".into());
             }
             if self.set["state"] != true {
                 return Err("off_time needs state: true".into());
@@ -77,30 +78,70 @@ impl Schedule {
         Ok(self)
     }
 
-    fn is_due(&self, minute: NaiveDateTime) -> bool {
-        self.enabled && !self.started && is_at(&self.time, minute) && self.runs_on(minute)
-    }
-
-    fn is_off_due(&self, minute: NaiveDateTime) -> bool {
-        let Some(off_time) = self.off_time.as_ref().filter(|t| is_at(t, minute)) else {
-            return false;
+    /// When this turns on, and off again, if it starts on `day`. `None` if it doesn't run.
+    fn times(
+        &self,
+        day: NaiveDate,
+        location: Option<&Location>,
+    ) -> Option<(NaiveDateTime, Option<NaiveDateTime>)> {
+        let time = When::parse(&self.time)?;
+        let on = time.on(day, location)?;
+        let Some(off_time) = &self.off_time else {
+            return Some((on, None));
         };
-        if self.days.is_empty() {
-            return self.enabled && self.started;
+        let off_time = When::parse(off_time)?;
+        let off = off_time.on(day, location)?;
+        if off > on {
+            return Some((on, Some(off)));
         }
-        // An off time before the on time belongs to the day after.
-        let overnight = *off_time < self.time;
-        let started_on = minute - TimeDelta::days(overnight.into());
-        self.enabled && self.runs_on(started_on)
+        // "Sunset until 20:30" has nothing to do once the sun sets after 20:30. Without this
+        // the lights would stay on until 20:30 the next day.
+        let mixed = time.is_sun() != off_time.is_sun();
+        if mixed && time.is_morning() == off_time.is_morning() {
+            return None;
+        }
+        Some((on, Some(off_time.on(day.succ_opt()?, location)?)))
     }
 
-    fn runs_on(&self, day: NaiveDateTime) -> bool {
+    /// The times of every run that could have something to do at `minute`. An offset can
+    /// push a sunrise or sunset past midnight, so this includes the days around it.
+    fn times_near<'a>(
+        &'a self,
+        minute: NaiveDateTime,
+        location: Option<&'a Location>,
+    ) -> impl Iterator<Item = (NaiveDateTime, Option<NaiveDateTime>)> + 'a {
+        (-2..=1)
+            .map(move |days| minute.date() + TimeDelta::days(days))
+            .filter(|day| self.runs_on(*day))
+            .filter_map(move |day| self.times(day, location))
+    }
+
+    fn is_due(&self, minute: NaiveDateTime, location: Option<&Location>) -> bool {
+        self.enabled
+            && !self.started
+            && self
+                .times_near(minute, location)
+                .any(|(on, _)| on == minute)
+    }
+
+    fn is_off_due(&self, minute: NaiveDateTime, location: Option<&Location>) -> bool {
+        // A one-time schedule only has an off time to wait for once it has started.
+        self.enabled
+            && (self.started || !self.days.is_empty())
+            && self
+                .times_near(minute, location)
+                .any(|(_, off)| off == Some(minute))
+    }
+
+    fn runs_on(&self, day: NaiveDate) -> bool {
         self.days.is_empty() || self.days.contains(&day.weekday().num_days_from_sunday())
     }
-}
 
-fn is_at(time: &str, minute: NaiveDateTime) -> bool {
-    time == minute.format("%H:%M").to_string()
+    fn uses_sun(&self) -> bool {
+        let times = [Some(&self.time), self.off_time.as_ref()];
+        let mut times = times.into_iter().flatten().filter_map(|t| When::parse(t));
+        times.any(When::is_sun)
+    }
 }
 
 /// Replaces a file so that even after a power cut it holds either the old or the new
@@ -122,13 +163,11 @@ fn clean_name(name: &str) -> Result<String, String> {
     Ok(name.into())
 }
 
-fn is_time(time: &str) -> bool {
-    time.len() == 5 && NaiveTime::parse_from_str(time, "%H:%M").is_ok()
-}
-
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
 struct Data {
+    /// Unset until someone picks a city on the page.
+    location: Option<Location>,
     names: BTreeMap<String, String>,
     schedules: Vec<Schedule>,
 }
@@ -166,6 +205,18 @@ impl Store {
         Ok(result)
     }
 
+    pub fn location(&self) -> Option<Location> {
+        self.data.lock().unwrap().location.clone()
+    }
+
+    pub fn set_location(&self, location: Location) -> Result<(), String> {
+        let location = location.validated()?;
+        self.update(|data| {
+            data.location = Some(location);
+            Ok(())
+        })
+    }
+
     pub fn names(&self) -> BTreeMap<String, String> {
         self.data.lock().unwrap().names.clone()
     }
@@ -194,6 +245,9 @@ impl Store {
     pub fn save_schedule(&self, mut schedule: Schedule) -> Result<Schedule, String> {
         schedule = schedule.validated()?;
         self.update(|data| {
+            if schedule.uses_sun() && data.location.is_none() {
+                return Err("set your city first to use sunrise or sunset".into());
+            }
             if schedule.id == 0 {
                 if data.schedules.len() >= MAX_SCHEDULES {
                     return Err("too many schedules".into());
@@ -218,8 +272,13 @@ impl Store {
     /// Returns what is due at this minute, as `(turn off, turn on)`. Switching off at a
     /// schedule's off time is returned as a schedule that just turns its lights off.
     pub fn take_due(&self, minute: NaiveDateTime) -> (Vec<Schedule>, Vec<Schedule>) {
-        let all = self.schedules();
-        let off = all.iter().filter(|s| s.is_off_due(minute));
+        let Data {
+            location,
+            schedules: all,
+            ..
+        } = self.data.lock().unwrap().clone();
+        let location = location.as_ref();
+        let off = all.iter().filter(|s| s.is_off_due(minute, location));
         let off: Vec<_> = off
             .map(|s| Schedule {
                 set: json!({"state": false}),
@@ -227,14 +286,18 @@ impl Store {
                 ..s.clone()
             })
             .collect();
-        let on: Vec<_> = all.into_iter().filter(|s| s.is_due(minute)).collect();
+        let on: Vec<_> = all
+            .into_iter()
+            .filter(|s| s.is_due(minute, location))
+            .collect();
         if off.iter().chain(&on).any(|s| s.days.is_empty()) {
             let result = self.update(|data| {
                 for s in data.schedules.iter_mut().filter(|s| s.days.is_empty()) {
-                    if s.is_off_due(minute) || (s.is_due(minute) && s.off_time.is_none()) {
+                    let due = s.is_due(minute, location);
+                    if s.is_off_due(minute, location) || (due && s.off_time.is_none()) {
                         s.enabled = false;
                         s.started = false;
-                    } else if s.is_due(minute) {
+                    } else if due {
                         s.started = true;
                     }
                 }
@@ -251,6 +314,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::place::tests::toronto;
 
     fn schedule(days: &[u32]) -> Schedule {
         Schedule {
@@ -267,6 +331,14 @@ mod tests {
         }
     }
 
+    fn sun_schedule(time: &str, off_time: &str) -> Schedule {
+        Schedule {
+            time: time.into(),
+            off_time: Some(off_time.into()),
+            ..schedule(&[0, 1, 2, 3, 4, 5, 6])
+        }
+    }
+
     fn at(s: &str) -> NaiveDateTime {
         NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap()
     }
@@ -280,14 +352,14 @@ mod tests {
     #[test]
     fn due_only_on_its_days_and_time() {
         let weekdays = schedule(&[1, 2, 3, 4, 5]);
-        assert!(weekdays.is_due(at("2026-12-28 07:30"))); // Monday
-        assert!(!weekdays.is_due(at("2026-12-27 07:30"))); // Sunday
-        assert!(!weekdays.is_due(at("2026-12-28 07:31")));
+        assert!(weekdays.is_due(at("2026-12-28 07:30"), None)); // Monday
+        assert!(!weekdays.is_due(at("2026-12-27 07:30"), None)); // Sunday
+        assert!(!weekdays.is_due(at("2026-12-28 07:31"), None));
         assert!(!Schedule {
             enabled: false,
             ..weekdays
         }
-        .is_due(at("2026-12-28 07:30")));
+        .is_due(at("2026-12-28 07:30"), None));
     }
 
     #[test]
@@ -312,15 +384,15 @@ mod tests {
             off_time: Some("01:00".into()),
             ..schedule(&[5])
         };
-        assert!(friday.is_due(at("2027-01-01 21:00"))); // Friday
-        assert!(friday.is_off_due(at("2027-01-02 01:00")));
-        assert!(!friday.is_off_due(at("2027-01-01 01:00")));
+        assert!(friday.is_due(at("2027-01-01 21:00"), None)); // Friday
+        assert!(friday.is_off_due(at("2027-01-02 01:00"), None));
+        assert!(!friday.is_off_due(at("2027-01-01 01:00"), None));
         let same_day = Schedule {
             off_time: Some("23:00".into()),
             ..friday
         };
-        assert!(same_day.is_off_due(at("2027-01-01 23:00")));
-        assert!(!same_day.is_off_due(at("2027-01-02 23:00")));
+        assert!(same_day.is_off_due(at("2027-01-01 23:00"), None));
+        assert!(!same_day.is_off_due(at("2027-01-02 23:00"), None));
     }
 
     #[test]
@@ -396,5 +468,60 @@ mod tests {
             assert!(store.save_schedule(bad.clone()).is_err(), "{bad:?}");
         }
         assert!(store.schedules().is_empty());
+    }
+
+    #[test]
+    fn sun_schedule_runs_once_a_day_and_turns_off_after_midnight() {
+        let toronto = toronto();
+        let evening = sun_schedule("sunset-30", "01:00");
+        // Across a daylight saving change, with the sunset moving every day.
+        let start = at("2027-03-10 12:00");
+        let minutes = || (0..7 * 24 * 60).map(|m| start + TimeDelta::minutes(m));
+        let on = minutes().filter(|m| evening.is_due(*m, Some(&toronto)));
+        let off = minutes().filter(|m| evening.is_off_due(*m, Some(&toronto)));
+        assert_eq!((on.count(), off.count()), (7, 7));
+        assert!(!minutes().any(|m| evening.is_due(m, None)));
+    }
+
+    #[test]
+    fn skips_days_when_the_off_time_has_already_passed() {
+        let toronto = toronto();
+        let runs = |time: &str, off_time: &str, day: &str| {
+            let day = day.parse().unwrap();
+            let times = sun_schedule(time, off_time).times(day, Some(&toronto));
+            times.map(|(_, off)| off.unwrap().date() == day)
+        };
+        let (winter, summer) = ("2026-12-21", "2026-06-21");
+        // Some(true) turns off the same day, Some(false) the day after.
+        assert_eq!(runs("sunset", "20:30", winter), Some(true));
+        assert_eq!(runs("sunset", "20:30", summer), None);
+        assert_eq!(runs("06:30", "sunrise", winter), Some(true));
+        assert_eq!(runs("06:30", "sunrise", summer), None);
+        assert_eq!(runs("sunset", "01:00", summer), Some(false));
+        assert_eq!(runs("22:00", "sunrise", summer), Some(false));
+        assert_eq!(runs("sunset", "sunrise", winter), Some(false));
+        assert_eq!(runs("sunrise", "sunset", winter), Some(true));
+        assert_eq!(runs("21:00", "20:00", winter), Some(false));
+    }
+
+    #[test]
+    fn sun_schedules_need_a_location() {
+        let store = temp_store("location");
+        assert_eq!(store.location(), None);
+        let evening = sun_schedule("19:00", "sunset+60");
+        assert!(store.save_schedule(evening.clone()).is_err());
+        store.set_location(toronto()).unwrap();
+        store.save_schedule(evening).unwrap();
+        let reloaded = Store::open(store.path.clone()).unwrap();
+        assert_eq!(reloaded.location(), Some(toronto()));
+        fs::remove_file(&store.path).unwrap();
+    }
+
+    #[test]
+    fn files_from_before_locations_still_load() {
+        let old = r#"{"names": {}, "schedules": [{"id": 1, "enabled": true,
+            "time": "07:30", "days": [1], "set": {"state": true}}]}"#;
+        let data: Data = serde_json::from_str(old).unwrap();
+        assert!(data.location.is_none() && data.schedules.len() == 1);
     }
 }
